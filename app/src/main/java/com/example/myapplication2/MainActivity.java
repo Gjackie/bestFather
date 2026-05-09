@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import android.media.MediaPlayer;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -25,10 +26,11 @@ public class MainActivity extends AppCompatActivity {
     private EditText etConfirmPassword;
     private Button btnSetPassword;
     private Button btnLock;
-    private TextView tvCountdown;
+    private ClockCountdownView clockCountdown;
     private LinearLayout layoutPasswordMode;
     private LinearLayout layoutTimerMode;
     private Handler handler;
+    private MediaPlayer mediaPlayer;
     private Runnable lockRunnable;
     private Runnable countdownRunnable;
     private long remainingTime;
@@ -55,7 +57,7 @@ public class MainActivity extends AppCompatActivity {
         etConfirmPassword = findViewById(R.id.et_confirm_password);
         btnSetPassword = findViewById(R.id.btn_set_password);
         btnLock = findViewById(R.id.btn_lock);
-        tvCountdown = findViewById(R.id.tv_countdown);
+        clockCountdown = findViewById(R.id.clock_countdown);
         layoutPasswordMode = findViewById(R.id.layout_password_mode);
         layoutTimerMode = findViewById(R.id.layout_timer_mode);
 
@@ -233,7 +235,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int SECRET_CLICKS_REQUIRED = 5;
     
     private void setupSecretClickListener() {
-        tvCountdown.setOnClickListener(v -> {
+        clockCountdown.setOnClickListener(v -> {
             secretClickCount++;
             if (secretClickCount >= SECRET_CLICKS_REQUIRED) {
                 secretClickCount = 0;
@@ -341,15 +343,32 @@ public class MainActivity extends AppCompatActivity {
 
         long delayMillis = (long) (minutes * 60 * 1000L);
         remainingTime = delayMillis;
+        clockCountdown.setTotalTime(delayMillis);
         updateCountdownDisplay();
 
-        lockRunnable = () -> {
-            Intent intent = new Intent(MainActivity.this, LockScreenActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | 
-                           Intent.FLAG_ACTIVITY_CLEAR_TOP | 
+        mediaPlayer = MediaPlayer.create(MainActivity.this, R.raw.lock_sound);
+        mediaPlayer.setOnCompletionListener(mp -> {
+            mp.release();
+            mediaPlayer = null;
+        });
+
+        lockRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (mediaPlayer != null) {
+                    mediaPlayer.start();
+                }
+                Intent intent = new Intent(MainActivity.this, LockScreenActivity.class);
+                // 锁定后显示30分钟倒计时
+                long unlockDelayMillis = 30 * 60 * 1000L; // 30分钟
+                intent.putExtra("remaining_time", unlockDelayMillis);
+                intent.putExtra("total_time", unlockDelayMillis);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
+                           Intent.FLAG_ACTIVITY_CLEAR_TOP |
                            Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(intent);
-            Toast.makeText(MainActivity.this, "屏幕已锁定", Toast.LENGTH_SHORT).show();
+                startActivity(intent);
+                Toast.makeText(MainActivity.this, "屏幕已锁定", Toast.LENGTH_SHORT).show();
+            }
         };
 
         countdownRunnable = new Runnable() {
@@ -371,15 +390,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateCountdownDisplay() {
-        long totalSeconds = (remainingTime + 999) / 1000;
-        long min = totalSeconds / 60;
-        long sec = totalSeconds % 60;
-        tvCountdown.setText(String.format("剩余时间: %02d:%02d", min, sec));
+        clockCountdown.setRemainingTime(remainingTime);
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (mediaPlayer != null) {
+            mediaPlayer.release();
+            mediaPlayer = null;
+        }
         if (handler != null) {
             if (lockRunnable != null) {
                 handler.removeCallbacks(lockRunnable);
